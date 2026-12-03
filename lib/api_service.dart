@@ -320,7 +320,8 @@ static Future<Map<String, dynamic>> openDoorViaMonitor(String apartmentId) async
     required String name,
     required String deviceId,
     String adapter = 'tuya',
-    String? mqttUser,                    // ← EKLE
+    String? mqttUser,
+    String? gateId, // listeden secilen kapi: role dogrudan ona baglanir
   }) async {
     final token = await getToken();
     final res = await http.post(
@@ -331,7 +332,8 @@ static Future<Map<String, dynamic>> openDoorViaMonitor(String apartmentId) async
         'name': name,
         'deviceId': deviceId,
         'adapter': adapter,
-        if (mqttUser != null) 'mqttUser': mqttUser,   // ← EKLE
+        if (mqttUser != null) 'mqttUser': mqttUser,
+        if (gateId != null) 'gateId': gateId,
       }),
     );
     return _handle(res);
@@ -359,16 +361,45 @@ static Future<Map<String, dynamic>> openDoorViaMonitor(String apartmentId) async
     return (body['tags'] as List?) ?? [];
   }
 
-  static Future<Map<String, dynamic>> createNfcTag(String buildingId, String label) async {
+  static Future<Map<String, dynamic>> createNfcTag(String buildingId, String label, {String? doorId}) async {
     final token = await getToken();
     final res = await http.post(
       Uri.parse('$baseUrl/calls/nfc-tags'),
       headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-      body: jsonEncode({'buildingId': buildingId, 'label': label}),
+      body: jsonEncode({'buildingId': buildingId, 'label': label, if (doorId != null) 'doorId': doorId}),
     );
     final body = _handle(res);
     if (body['success'] == false) throw Exception(body['message'] ?? 'Etiket oluşturulamadı');
     return body;
+  }
+
+  // Mevcut etiketi kapıya bağla (etiket adresi değişmez, yeniden yazmak gerekmez)
+  static Future<void> setNfcTagDoor(String tag, String? doorId) async {
+    final token = await getToken();
+    final res = await http.post(
+      Uri.parse('$baseUrl/calls/nfc-tags/set-door'),
+      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+      body: jsonEncode({'tag': tag, 'doorId': doorId ?? ''}),
+    );
+    final body = _handle(res);
+    if (body['success'] == false) throw Exception(body['message'] ?? 'Kapıya bağlanamadı');
+  }
+
+  // YÖNETİCİ: binanın giriş kapıları (rölesi olsun olmasın). Ek röleler (gateId dolu) hariç.
+  static Future<List<Map<String, dynamic>>> getGates(String buildingId) async {
+    final token = await getToken();
+    final res = await http.get(
+      Uri.parse('$baseUrl/buildings/manage-doors/$buildingId'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    final body = _handle(res);
+    if (body['success'] == false) throw Exception(body['message'] ?? 'Kapılar alınamadı');
+    final hepsi = ((body['doors'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final altVar = hepsi.where((d) => d['gateId'] != null).map((d) => d['gateId']).toSet();
+    return hepsi.where((d) => d['gateId'] == null).map((d) {
+      final roleli = (d['adapter'] ?? 'none') != 'none' && (d['deviceId'] ?? '').toString().isNotEmpty;
+      return {...d, 'roleli': roleli || altVar.contains(d['id'])};
+    }).toList();
   }
 
   static Future<void> deleteNfcTag(String tag) async {
@@ -715,13 +746,34 @@ static Future<Map<String, dynamic>> openDoorViaMonitor(String apartmentId) async
     return _handle(res);
   }
   // --- ABONELİK: kendi abonelik durumum ---
+  // Ağ yavaş/kopuksa bir kez daha dener; başarılı cevaptaki yönetici bilgisini
+  // telefonda saklar (bağlantı sorununda Abonelik bölümü kaybolmasın).
   static Future<Map<String, dynamic>> mySubscription() async {
     final token = await getToken();
-    final res = await http.get(
-      Uri.parse('$baseUrl/subscription/my'),
-      headers: {'Authorization': 'Bearer $token'},
-    );
-    return _handle(res);
+    Object? sonHata;
+    for (var deneme = 0; deneme < 2; deneme++) {
+      try {
+        final res = await http.get(
+          Uri.parse('$baseUrl/subscription/my'),
+          headers: {'Authorization': 'Bearer $token'},
+        ).timeout(const Duration(seconds: 15));
+        if (res.statusCode == 401) return _handle(res); // oturum sorunu: tekrar denemenin anlamı yok
+        final data = _handle(res);
+        await storage.write(key: 'isManager', value: data['isManager'] == true ? '1' : '0');
+        return data;
+      } catch (e) {
+        sonHata = e;
+        if (deneme == 0) await Future.delayed(const Duration(seconds: 2));
+      }
+    }
+    throw sonHata ?? Exception('Bağlantı hatası');
+  }
+
+  // Son başarılı cevaptaki yönetici bilgisi (bilinmiyorsa null). Çıkışta deleteAll ile silinir.
+  static Future<bool?> cachedIsManager() async {
+    final v = await storage.read(key: 'isManager');
+    if (v == null) return null;
+    return v == '1';
   }
 // --- Zil sesi tercihi (tone1..tone5) ---
   static Future<String> getDoorbellSound() async {

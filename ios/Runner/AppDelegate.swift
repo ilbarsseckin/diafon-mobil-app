@@ -21,8 +21,14 @@ import WebRTC
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  private let nfcWriter = NfcWriter()
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    // NFC etiket yazma kanali (mobildiafon/nfc)
+    if let reg = engineBridge.pluginRegistry.registrar(forPlugin: "MobilDiafonNfcWriter") {
+      nfcWriter.register(messenger: reg.messenger())
+    }
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {

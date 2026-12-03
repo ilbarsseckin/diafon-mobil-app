@@ -49,7 +49,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final v = await ApiService.getVideoEnabled();
     final p = await ApiService.getPhotoUrl();
     final ds = await ApiService.getDoorbellSound();
-    setState(() { _videoEnabled = v; _photoUrl = p; _doorbellSound = ds; });
+    // Yönetici bölümleri hemen görünsün (son bilinen durum), sonra sunucudan tazelenir
+    final onbellek = await ApiService.cachedIsManager();
+    setState(() { _videoEnabled = v; _photoUrl = p; _doorbellSound = ds; if (onbellek != null) _isManager = onbellek; });
     try {
       final me = await ApiService.getMe();
       _nameCtrl.text = me['name']?.toString() ?? '';
@@ -60,7 +62,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final subRes = await ApiService.mySubscription();
       _isManager = subRes['isManager'] == true;
-    } catch (_) {}
+    } catch (_) {
+      // Ağ hatası: son bilinen durum korunur (yukarıda önbellekten yüklendi)
+    }
     try {
       final visible = await ApiService.getMyVisibility();
       _invisible = !visible;

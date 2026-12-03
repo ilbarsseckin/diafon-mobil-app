@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api_service.dart';
@@ -19,6 +20,7 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
   static const _nfc = MethodChannel('mobildiafon/nfc');
 
   List<dynamic> _tags = [];
+  List<Map<String, dynamic>> _gates = []; // binanin giris kapilari
   bool _loading = true;
   String? _error;
 
@@ -32,7 +34,9 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final t = await ApiService.getNfcTags(widget.buildingId);
-      if (mounted) setState(() => _tags = t);
+      List<Map<String, dynamic>> g = [];
+      try { g = await ApiService.getGates(widget.buildingId); } catch (_) {}
+      if (mounted) setState(() { _tags = t; _gates = g; });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
@@ -63,6 +67,16 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
     if (!await _nfcHazir()) return false;
     if (!mounted) return false;
     final sonuc = _nfc.invokeMethod('writeUri', {'url': url});
+    // iOS kendi NFC penceresini gösterir; ikinci bir pencere açma.
+    if (Platform.isIOS) {
+      try {
+        await sonuc;
+        return true;
+      } on PlatformException catch (e) {
+        if (e.code != 'CANCELLED') _snack(e.message ?? 'Etiket yazılamadı');
+        return false;
+      }
+    }
     final kapandi = showModalBottomSheet<void>(
       context: context,
       isDismissible: true,
@@ -103,7 +117,69 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
     }
   }
 
+  String? _kapiAdi(dynamic doorId) {
+    if (doorId == null) return null;
+    final g = _gates.where((x) => x['id'].toString() == doorId.toString());
+    return g.isEmpty ? null : g.first['name']?.toString();
+  }
+
+  /// Kapı seçtirir. Seçilen kapının id'si, vazgeçilirse null.
+  Future<Map<String, dynamic>?> _kapiSec(String baslik) {
+    return showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text(baslik),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text('Etikete dokunulunca bu kapının Shelly rölesi açılır (kapının QR\'ı ile aynı kapı).',
+                style: TextStyle(fontSize: 13, color: Colors.grey)),
+          ),
+          ..._gates.map((g) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, g),
+                child: Row(children: [
+                  Icon(Icons.door_front_door, color: g['roleli'] == true ? Colors.green : Colors.orange),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(g['name']?.toString() ?? 'Kapı', style: const TextStyle(fontSize: 16))),
+                  Text(g['roleli'] == true ? 'röle var' : 'röle yok',
+                      style: TextStyle(fontSize: 12, color: g['roleli'] == true ? Colors.green : Colors.orange)),
+                ]),
+              )),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _kapiyaBagla(Map<String, dynamic> t) async {
+    if (_gates.isEmpty) { _snack('Bu binada kapı yok. Önce web panelden kapı oluşturun.'); return; }
+    final g = await _kapiSec('"${t['label']}" hangi kapıyı açsın?');
+    if (g == null) return;
+    try {
+      await ApiService.setNfcTagDoor(t['tag'].toString(), g['id'].toString());
+      _snack('Etiket ${g['name']} kapısına bağlandı. Etiketi yeniden yazmanız gerekmez.', ok: true);
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    }
+    _load();
+  }
+
   Future<void> _ekle() async {
+    // Kapılar tanımlıysa etiket bir kapıya bağlanır (o kapının rölesini açar)
+    if (_gates.isNotEmpty) {
+      final g = await _kapiSec('Etiket hangi kapıyı açsın?');
+      if (g == null) return;
+      if (!await _nfcHazir()) return;
+      final ad = g['name']?.toString() ?? 'Kapı';
+      try {
+        final t = await ApiService.createNfcTag(widget.buildingId, ad, doorId: g['id'].toString());
+        final ok = await _yaz(t['url'].toString());
+        _snack(ok ? 'Etiket hazır: $ad' : 'Etiket kaydedildi ama yazılamadı. Listeden "Yaz" ile tekrar deneyin.', ok: ok);
+      } catch (e) {
+        _snack(e.toString().replaceFirst('Exception: ', ''));
+      }
+      _load();
+      return;
+    }
     final ctrl = TextEditingController(text: 'Ana giriş');
     final ad = await showDialog<String>(
       context: context,
@@ -211,16 +287,32 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
                   else
                     ..._tags.map((x) {
                       final t = Map<String, dynamic>.from(x as Map);
+                      final kapi = _kapiAdi(t['doorId']);
+                      final roleli = t['doorId'] != null &&
+                          _gates.any((g) => g['id'].toString() == t['doorId'].toString() && g['roleli'] == true);
                       return Card(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         child: ListTile(
                           leading: const Icon(Icons.nfc, color: _red),
                           title: Text(t['label']?.toString() ?? 'Etiket',
                               style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('Kimlik: ${t['tag']}', style: const TextStyle(fontSize: 11)),
+                          subtitle: kapi != null
+                              ? Text(roleli ? 'Kapı: $kapi · röle bağlı' : 'Kapı: $kapi · röle henüz bağlı değil',
+                                  style: TextStyle(fontSize: 12, color: roleli ? Colors.green : Colors.orange))
+                              : InkWell(
+                                  onTap: () => _kapiyaBagla(t),
+                                  child: const Text('Kapıya bağlı değil — kapıya bağlamak için dokunun',
+                                      style: TextStyle(fontSize: 12, color: Colors.red, decoration: TextDecoration.underline)),
+                                ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (kapi == null && _gates.isNotEmpty)
+                                IconButton(
+                                  tooltip: 'Kapıya bağla',
+                                  icon: const Icon(Icons.link, color: _red),
+                                  onPressed: () => _kapiyaBagla(t),
+                                ),
                               TextButton(
                                 onPressed: () async {
                                   if (await _yaz(t['url'].toString())) _snack('Etiket yazıldı', ok: true);

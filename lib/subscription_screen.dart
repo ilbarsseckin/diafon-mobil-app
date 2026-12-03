@@ -21,14 +21,23 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Future<void> _load() async {
+    if (mounted) setState(() { _loading = true; _error = null; });
     try {
       final data = await ApiService.mySubscription();
+      if (!mounted) return;
       setState(() {
         _subs = data['subscriptions'] ?? [];
         _loading = false;
       });
     } catch (e) {
-      setState(() { _error = e.toString().replaceAll('Exception: ', ''); _loading = false; });
+      if (!mounted) return;
+      final ham = e.toString();
+      // Teknik hata metni yerine anlaşılır mesaj
+      final agHatasi = ham.contains('Socket') || ham.contains('Timeout') || ham.contains('Failed host') || ham.contains('Connection');
+      final mesaj = agHatasi
+          ? 'İnternet bağlantısı kurulamadı.\nAboneliğiniz etkilenmez, bağlantınızı kontrol edip tekrar deneyin.'
+          : 'Abonelik bilgisi şu an yüklenemedi.\nAboneliğiniz etkilenmez, birazdan tekrar deneyin.';
+      setState(() { _error = mesaj; _loading = false; });
     }
   }
 
@@ -87,7 +96,21 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: Color(0xFFE63946)))
           : _error != null
-          ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, style: const TextStyle(color: Colors.grey))))
+          ? Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.wifi_off, size: 44, color: Colors.grey),
+                const SizedBox(height: 12),
+                Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 15, height: 1.4)),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tekrar dene'),
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE63946), foregroundColor: Colors.white),
+                ),
+              ]),
+            ))
           : _subs.isEmpty
           ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Henüz aboneliğiniz yok.', style: TextStyle(color: Colors.grey, fontSize: 15))))
           : ListView.builder(

@@ -47,6 +47,10 @@ class _ShellySetupScreenState extends State<ShellySetupScreen> {
   List<dynamic> _buildings = [];
   String? _buildingId;
   final _doorNameCtrl = TextEditingController(text: 'Bina Girisi');
+  // Panelde tanimli giris kapilari: role listeden secilen kapiya baglanir (QR + NFC ayni kapida)
+  List<Map<String, dynamic>> _gates = [];
+  String _gateId = ''; // '' = yeni kapi
+  bool _loadingGates = false;
   final _ssidCtrl = TextEditingController();
   final _wifiPassCtrl = TextEditingController();
   bool _loadingBuildings = true;
@@ -95,8 +99,33 @@ class _ShellySetupScreenState extends State<ShellySetupScreen> {
           _buildingId = (list.first['buildingId'] ?? list.first['id'])?.toString();
         }
       });
+      if (_buildingId != null) _loadGates();
     } catch (_) {
       setState(() => _loadingBuildings = false);
+    }
+  }
+
+  // Secili binanin giris kapilari. Rolesi olmayan ilk kapi varsayilan secilir.
+  Future<void> _loadGates() async {
+    final bid = _buildingId;
+    if (bid == null) return;
+    setState(() { _loadingGates = true; _gates = []; _gateId = ''; });
+    try {
+      final g = await ApiService.getGates(bid);
+      if (!mounted || bid != _buildingId) return;
+      final bos = g.where((x) => x['roleli'] != true).toList();
+      setState(() {
+        _gates = g;
+        if (g.isNotEmpty) {
+          final sec = bos.isNotEmpty ? bos.first : g.first;
+          _gateId = sec['id'].toString();
+          _doorNameCtrl.text = (sec['name'] ?? '').toString();
+        }
+      });
+    } catch (_) {
+      // Kapi listesi alinamazsa eski yontem: elle kapi adi
+    } finally {
+      if (mounted) setState(() => _loadingGates = false);
     }
   }
 
@@ -264,6 +293,7 @@ class _ShellySetupScreenState extends State<ShellySetupScreen> {
         deviceId: _deviceId!,
         adapter: 'shelly',
         mqttUser: _mqttUser, // ACL yazimi icin backend'e gonderiliyor
+        gateId: _gateId.isNotEmpty ? _gateId : null,
       );
       if (add['success'] != true) {
         throw Exception(add['message'] ?? 'Kapi kaydedilemedi');
@@ -392,15 +422,46 @@ class _ShellySetupScreenState extends State<ShellySetupScreen> {
               (b['buildingName'] ?? b['name'] ?? 'Bina').toString();
               return DropdownMenuItem(value: id, child: Text(name));
             }).toList(),
-            onChanged: (v) => setState(() => _buildingId = v),
+            onChanged: (v) { setState(() => _buildingId = v); _loadGates(); },
           ),
         const SizedBox(height: 12),
-        TextField(
-          controller: _doorNameCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Kapi adi (or. Bina Girisi)',
-              border: OutlineInputBorder()),
-        ),
+        if (_loadingGates)
+          const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator(color: _red))
+        else if (_gates.isNotEmpty)
+          DropdownButtonFormField<String>(
+            key: ValueKey('kapi-$_buildingId'),
+            initialValue: _gateId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'Bu role hangi kapiyi acacak?',
+                helperText: 'Kapinin QR\'i ve NFC etiketi bu roleyi kullanir',
+                border: OutlineInputBorder()),
+            items: [
+              ..._gates.map((g) => DropdownMenuItem(
+                    value: g['id'].toString(),
+                    child: Text('${g['name']}${g['roleli'] == true ? '  (role var, ek role olur)' : '  (role yok)'}',
+                        overflow: TextOverflow.ellipsis),
+                  )),
+              const DropdownMenuItem(value: '', child: Text('+ Yeni kapi')),
+            ],
+            onChanged: (v) => setState(() {
+              _gateId = v ?? '';
+              if (_gateId.isNotEmpty) {
+                _doorNameCtrl.text = (_gates.firstWhere((g) => g['id'].toString() == _gateId)['name'] ?? '').toString();
+              } else {
+                _doorNameCtrl.text = 'Kapi ${_gates.length + 1}';
+              }
+            }),
+          ),
+        if (_gates.isEmpty || _gateId.isEmpty) ...[
+          if (_gates.isNotEmpty) const SizedBox(height: 12),
+          TextField(
+            controller: _doorNameCtrl,
+            decoration: const InputDecoration(
+                labelText: 'Kapi adi (or. Bina Girisi)',
+                border: OutlineInputBorder()),
+          ),
+        ],
         const SizedBox(height: 12),
         DropdownButtonFormField<double>(
           initialValue: _customPulse ? -1.0 : _pulseSeconds,

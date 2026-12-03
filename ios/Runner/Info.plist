@@ -27,6 +27,9 @@
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 
+		<key>NFCReaderUsageDescription</key>
+		<string>Kapı NFC etiketlerine bina giriş adresini yazmak için NFC kullanılır.</string>
+
 		<key>NSCameraUsageDescription</key>
 		<string>Ziyaretçi ile görüntülü kapı görüşmesi yapabilmeniz için kamera erişimi gereklidir. Görüşmeler kayıt altına alınmaz.</string>
 
