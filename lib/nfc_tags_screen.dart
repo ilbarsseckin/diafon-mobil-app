@@ -117,6 +117,19 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
     }
   }
 
+  /// Etiketin görevi: okutunca kapı açılsın mı, ziyaretçiye daire listesi mi gelsin.
+  Future<void> _gorevDegistir(Map<String, dynamic> t, String mod) async {
+    try {
+      await ApiService.setNfcTagMode(t['tag'].toString(), mod);
+      _snack(mod == 'liste'
+          ? 'Okutan kişiye daire listesi açılacak'
+          : 'Okutan sakin/yönetici için kapı açılacak', ok: true);
+      _load();
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   String? _kapiAdi(dynamic doorId) {
     if (doorId == null) return null;
     final g = _gates.where((x) => x['id'].toString() == doorId.toString());
@@ -290,9 +303,10 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
                       final kapi = _kapiAdi(t['doorId']);
                       final roleli = t['doorId'] != null &&
                           _gates.any((g) => g['id'].toString() == t['doorId'].toString() && g['roleli'] == true);
+                      final liste = t['mod'] == 'liste';
                       return Card(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        child: ListTile(
+                        child: Column(children: [ListTile(
                           leading: const Icon(Icons.nfc, color: _red),
                           title: Text(t['label']?.toString() ?? 'Etiket',
                               style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -327,6 +341,18 @@ class _NfcTagsScreenState extends State<NfcTagsScreen> {
                             ],
                           ),
                         ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                            child: SegmentedButton<String>(
+                              segments: const [
+                                ButtonSegment(value: 'kapi', icon: Icon(Icons.lock_open, size: 18), label: Text('Kapıyı aç')),
+                                ButtonSegment(value: 'liste', icon: Icon(Icons.list, size: 18), label: Text('Daire listesi')),
+                              ],
+                              selected: {liste ? 'liste' : 'kapi'},
+                              onSelectionChanged: (s) => _gorevDegistir(t, s.first),
+                            ),
+                          ),
+                        ]),
                       );
                     }),
                 ],

@@ -385,6 +385,18 @@ static Future<Map<String, dynamic>> openDoorViaMonitor(String apartmentId) async
     if (body['success'] == false) throw Exception(body['message'] ?? 'Kapıya bağlanamadı');
   }
 
+  // Etiketin görevi: 'kapi' (okutunca kapı açılır) / 'liste' (okutunca ziyaretçi daire listesi)
+  static Future<void> setNfcTagMode(String tag, String mod) async {
+    final token = await getToken();
+    final res = await http.post(
+      Uri.parse('$baseUrl/calls/nfc-tags/set-mode'),
+      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+      body: jsonEncode({'tag': tag, 'mod': mod}),
+    );
+    final body = _handle(res);
+    if (body['success'] == false) throw Exception(body['message'] ?? 'Değiştirilemedi');
+  }
+
   // YÖNETİCİ: binanın giriş kapıları (rölesi olsun olmasın). Ek röleler (gateId dolu) hariç.
   static Future<List<Map<String, dynamic>>> getGates(String buildingId) async {
     final token = await getToken();
