@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'api_service.dart';
 import 'call_screen.dart';
+import 'resident_picker_sheet.dart';
 
 class NearbyScreen extends StatefulWidget {
   const NearbyScreen({super.key});
@@ -103,41 +104,11 @@ class _NearbyScreenState extends State<NearbyScreen> {
   }
 
   void _showResidents(List<dynamic> residents, Map<String, dynamic> b) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        builder: (_, controller) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(b['buildingName'] ?? 'Bina',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            ),
-            Expanded(
-              child: ListView.builder(
-                controller: controller,
-                itemCount: residents.length,
-                itemBuilder: (_, i) {
-                  final r = residents[i] as Map<String, dynamic>;
-                  return ListTile(
-                    leading: const CircleAvatar(child: Icon(Icons.person)),
-                    title: Text(r['name'] ?? 'İsimsiz'),
-                    subtitle: Text('Daire ${r['flatNo'] ?? '?'}'),
-                    trailing: FilledButton.tonalIcon(
-                      onPressed: () { Navigator.pop(ctx); _callResident(r, b); },
-                      icon: const Icon(Icons.call, size: 18),
-                      label: const Text('Ara'),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    showResidentPicker(
+      context,
+      residents: residents,
+      buildingName: (b['buildingName'] ?? 'Bina').toString(),
+      onCall: (r) => _callResident(r, b),
     );
   }
 
