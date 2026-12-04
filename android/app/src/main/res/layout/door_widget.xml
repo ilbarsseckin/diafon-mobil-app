@@ -1,0 +1,42 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/kapi_kok"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/door_widget_bg"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+    <ImageView
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:contentDescription="Kapı"
+        android:src="@drawable/ic_kapi" />
+    <!-- Kapı adı: büyük; uzunsa kutuya sığacak kadar küçülür -->
+    <TextView
+        android:id="@+id/kapi_ad"
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:layout_marginTop="2dp"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeMinTextSize="8sp"
+        android:autoSizeTextType="uniform"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Kapı"
+        android:textColor="#FFFFFFFF"
+        android:textStyle="bold" />
+    <!-- Bina adı (açılırken durum): küçük -->
+    <TextView
+        android:id="@+id/kapi_durum"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text=""
+        android:textColor="#E6FFFFFF"
+        android:textSize="9sp" />
+</LinearLayout>

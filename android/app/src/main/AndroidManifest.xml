@@ -97,6 +97,51 @@
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyAYzReG9UKyKj7LvO48ylMjRq04KnKoinA"/>
 
+        <!-- Ana ekran 'Kapı Aç' widget'ı (her widget bir kapı) -->
+        <receiver
+            android:name=".DoorWidgetProvider"
+            android:exported="false"
+            android:label="Kapı Aç">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/door_widget_info" />
+        </receiver>
+        <activity
+            android:name=".DoorWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Hızlı ayarlar 'Kapı Aç' düğmesi -->
+        <service
+            android:name=".DoorTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_kapi"
+            android:label="Kapı Aç"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="false" />
+        </service>
+        <activity
+            android:name=".DoorPickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name="id.flutter.flutter_background_service.BackgroundService"
             android:foregroundServiceType="specialUse"

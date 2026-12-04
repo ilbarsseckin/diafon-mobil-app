@@ -1,0 +1,11 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="70dp"
+    android:minHeight="70dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:initialLayout="@layout/door_widget"
+    android:configure="com.ilbarslab.smartdiafon.DoorWidgetConfigActivity"
+    android:description="@string/kapi_widget_aciklama"
+    android:updatePeriodMillis="0" />

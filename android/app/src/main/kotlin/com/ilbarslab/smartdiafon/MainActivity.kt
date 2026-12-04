@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         nfcWriter = NfcWriter(this, flutterEngine.dartExecutor.binaryMessenger)
+        KisayolKanali(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun onPause() {

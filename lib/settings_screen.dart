@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:diafon_mobil_app/permissions_screen.dart';
 import 'package:diafon_mobil_app/shelly_setup_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'api_service.dart';
 import 'add_building_screen.dart';
@@ -546,6 +547,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ],
+          if (Platform.isAndroid) ...[
+            const Divider(),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Text('Kapı Kısayolları', style: TextStyle(fontSize: 14, color: Colors.grey, fontWeight: FontWeight.w600)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined, color: Color(0xFFE63946)),
+              title: const Text('Ana ekrana "Kapı Aç" ekle'),
+              subtitle: const Text('Her kapı için ayrı düğme: tek dokunuşla açar'),
+              trailing: const Icon(Icons.add_circle_outline),
+              onTap: _widgetEkle,
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune, color: Color(0xFFE63946)),
+              title: const Text('Hızlı ayarlara "Kapı Aç" ekle'),
+              subtitle: const Text('Üstten aşağı çekince kapı düğmesi'),
+              trailing: const Icon(Icons.add_circle_outline),
+              onTap: _dugmeEkle,
+            ),
+          ],
           ListTile(
             leading: const Icon(Icons.notifications_active, color: Color(0xFFE63946)),
             title: const Text('Bildirim ve İzinler'),
@@ -578,6 +600,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 20),
         ],
+      ),
+    );
+  }
+
+  static const _kisayol = MethodChannel('mobildiafon/kisayol');
+
+  Future<void> _widgetEkle() async {
+    try {
+      final r = Map<String, dynamic>.from(await _kisayol.invokeMethod('widgetEkle'));
+      if (r['ok'] != true) {
+        _elleEkleBilgi(
+          'Ana ekranda boş bir yere basılı tutun → Widget\'lar → MobilDiafon → "Kapı Aç"ı sürükleyin. '
+          'Sonra hangi kapıyı açacağını seçin. Her kapı için ayrı widget ekleyebilirsiniz.');
+      } else {
+        _toast('Ana ekrana ekleyin, sonra hangi kapıyı açacağını seçin');
+      }
+    } catch (_) {
+      _toast('Bu telefonda desteklenmiyor');
+    }
+  }
+
+  Future<void> _dugmeEkle() async {
+    try {
+      final r = Map<String, dynamic>.from(await _kisayol.invokeMethod('dugmeEkle'));
+      if (r['ok'] == true) {
+        _toast('Eklendi. Üstten aşağı çekince "Kapı Aç" düğmesini göreceksiniz.');
+      } else if (r['sonuc'] == -1) {
+        _elleEkleBilgi(
+          'Üstten iki kez aşağı çekin → kalem (düzenle) simgesi → "Kapı Aç" düğmesini panele sürükleyin.');
+      }
+    } catch (_) {
+      _toast('Bu telefonda desteklenmiyor');
+    }
+  }
+
+  void _elleEkleBilgi(String m) {
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Elle ekleyin'),
+        content: Text(m),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tamam'))],
       ),
     );
   }
