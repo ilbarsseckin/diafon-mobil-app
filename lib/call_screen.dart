@@ -1,5 +1,7 @@
 import 'feature_flags.dart';
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -24,6 +26,20 @@ class CallScreen extends StatefulWidget {
   });
   @override
   State<CallScreen> createState() => _CallScreenState();
+
+  // Ayni gelen cagri icin ikinci CallScreen acilmasini engeller
+  // (CallKit accept + activeCalls + socket dialog ayni anda push ediyordu).
+  static final Set<String> _claimed = {};
+  static bool claimIncoming(String callId) {
+    if (callId.isEmpty) return false;
+    if (_claimed.isNotEmpty) return false; // zaten bir gorusme ekrani acik
+    _claimed.add(callId);
+    return true;
+  }
+  static void releaseIncoming(String? callId) {
+    if (callId == null) { _claimed.clear(); return; }
+    _claimed.remove(callId);
+  }
 }
 
 class _CallScreenState extends State<CallScreen> {
@@ -44,6 +60,8 @@ class _CallScreenState extends State<CallScreen> {
   String _status = 'Bağlanıyor...';
   bool _connected = false;
   bool _remoteSet = false; // remote description set edildi mi
+  bool _sdpBusy = false; // offer/answer isleniyor (cift isleme kilidi)
+  final List<RTCIceCandidate> _pendingIce = []; // remote SDP gelmeden gelen ICE'lar
 
   bool _micOn = true;
   bool _camOn = true;
@@ -213,6 +231,14 @@ class _CallScreenState extends State<CallScreen> {
     return fallback;
   }
 
+  Future<void> _flushPendingIce() async {
+    final list = List<RTCIceCandidate>.from(_pendingIce);
+    _pendingIce.clear();
+    for (final c in list) {
+      try { await _pc?.addCandidate(c); } catch (_) {}
+    }
+  }
+
   void _setupSocketListeners() {
     SocketService.on('call:ringing', (data) {
       _callId = data['callId'];
@@ -235,10 +261,13 @@ class _CallScreenState extends State<CallScreen> {
       }
       if (widget.isCaller) return; // arayan answer yapmaz
       if (_pc == null) return;
+      if (_remoteSet || _sdpBusy) return; // ikinci offer'a ikinci answer gonderme
+      _sdpBusy = true;
       await _pc!.setRemoteDescription(
         RTCSessionDescription(data['sdp']['sdp'], data['sdp']['type']),
       );
       _remoteSet = true;
+      await _flushPendingIce();
       final answer = await _pc!.createAnswer();
       await _pc!.setLocalDescription(answer);
       SocketService.emit('webrtc:answer', {
@@ -253,10 +282,13 @@ class _CallScreenState extends State<CallScreen> {
       if (data is Map && data['callId'] == 'view') return; // view'da sakin cevaplayan taraf, answer almaz
       if (!widget.isCaller) return; // alıcı answer almaz
       if (_pc == null) return;
+      if (_remoteSet || _sdpBusy) return; // tekrar gelen answer'i yok say (stable state hatasi)
+      _sdpBusy = true;
       await _pc!.setRemoteDescription(
         RTCSessionDescription(data['sdp']['sdp'], data['sdp']['type']),
       );
       _remoteSet = true;
+      await _flushPendingIce();
     });
 
     SocketService.on('webrtc:ice', (data) async {
@@ -271,13 +303,12 @@ class _CallScreenState extends State<CallScreen> {
       }
       if (_pc == null) return;
       final c = data['candidate'];
+      final cand = RTCIceCandidate(c['candidate'], c['sdpMid'], c['sdpMLineIndex']);
+      // Remote SDP henuz yoksa ICE'i KAYBETME, sıraya al (Android->iOS baglanamama sebebi)
+      if (!_remoteSet) { _pendingIce.add(cand); return; }
       try {
-        await _pc!.addCandidate(RTCIceCandidate(
-          c['candidate'], c['sdpMid'], c['sdpMLineIndex'],
-        ));
-      } catch (e) {
-        // remote henüz set edilmemişse ICE eklenemez, sessizce geç
-      }
+        await _pc!.addCandidate(cand);
+      } catch (_) {}
     });
 
     // QR cift-kamera: box hedef bilgisi (view offer'a kime answer donecegimiz) + durdurma
@@ -495,7 +526,16 @@ class _CallScreenState extends State<CallScreen> {
     if (mounted) Navigator.pop(context);
   }
 
+  bool _cleanedUp = false;
   void _cleanup() {
+    if (_cleanedUp) return; // _endCall + dispose iki kez cagiriyordu
+    _cleanedUp = true;
+    CallScreen.releaseIncoming(widget.incomingCallId);
+    // iOS: CallKit cagrisini kapat; yoksa activeCalls dolu kalir ve
+    // uygulama her acildiginda eski cagri ekrani tekrar aciliyordu.
+    if (Platform.isIOS) {
+      FlutterCallkitIncoming.endAllCalls();
+    }
     _timer?.cancel();
     _limitTimer?.cancel();
     SocketService.off('call:ringing');

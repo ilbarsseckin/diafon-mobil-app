@@ -818,6 +818,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         print('AKTIF CAGRI: callId=$callId callerUserId=$callerUserId');
 
         if (callId.isNotEmpty && callerUserId.isNotEmpty && mounted) {
+          if (!CallScreen.claimIncoming(callId)) return;
           if (Platform.isAndroid) {
             await FlutterCallkitIncoming.endCall(callKitId);
           }
@@ -864,6 +865,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         bekle += 200;
       }
       if (!mounted) return;
+      if (!CallScreen.claimIncoming(callId)) return;
 
       if (Platform.isAndroid) {
         await FlutterCallkitIncoming.endCall(p.id ?? '');
@@ -901,7 +903,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           bekleAccept += 200;
         }
         // endCall CAGIRMA: CallKit cagriyi aktif tutsun ki iOS uygulamayi on plana getirsin
-        if (mounted) {
+        if (mounted && CallScreen.claimIncoming(callId)) {
+          if (Platform.isAndroid) {
+            await FlutterCallkitIncoming.endAllCalls();
+          }
           Navigator.push(
             context,
             MaterialPageRoute(
@@ -953,7 +958,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     });
     await SocketService.connect();
+    // HomeScreen yeniden olusunca handler'lar ust uste eklenmesin
+    SocketService.off('call:incoming');
+    SocketService.off('call:taken');
     SocketService.on('call:incoming', (data) {
+      // iOS'ta gelen cagriyi VoIP push -> CallKit zaten gosteriyor.
+      // Uygulama acikken ayrica dialog acmak iki arayuzu ust uste bindiriyordu.
+      if (Platform.isIOS) return;
       final caller = data['caller'];
       final callId = data['callId'];
       _showIncomingCall(
@@ -966,6 +977,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     SocketService.on('call:taken', (data) {
       FlutterCallkitIncoming.endAllCalls();
+      // Baska cihaz acti: acik 'Gelen Cagri' dialog'unu kapat
+      if (mounted) Navigator.of(context).popUntil((r) => r is! DialogRoute);
     });
   }
 
@@ -1006,6 +1019,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             style: FilledButton.styleFrom(backgroundColor: Colors.green),
             onPressed: () {
               Navigator.pop(ctx);
+              if (!CallScreen.claimIncoming(callId)) return;
+              // Ayni anda CallKit bildirimi de duruyorsa kapat (ust uste binme)
+              FlutterCallkitIncoming.endAllCalls();
               Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -1031,14 +1047,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadNearby() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final status = await Permission.location.request();
-      if (!status.isGranted) {
-        setState(() { _error = 'Konum izni verilmedi'; _loading = false; });
-        return;
-      }
       final locEnabled = await Geolocator.isLocationServiceEnabled();
       if (!locEnabled) {
-        setState(() { _error = 'Konum servisi kapalı. Lütfen GPS\'i açın.'; _loading = false; });
+        setState(() { _error = 'Konum servisi kapalı. Lütfen konumu açın.'; _loading = false; });
+        return;
+      }
+      // iOS'ta izin durumunu Geolocator'dan oku (permission_handler Podfile makrosu yoksa yanlis doner)
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        setState(() { _error = 'Konum izni kapalı. Ayarlar > Diafon > Konum: "Uygulamayı Kullanırken" seçin.'; _loading = false; });
         return;
       }
       final pos = await Geolocator.getCurrentPosition(
@@ -1050,7 +1070,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _loading = false;
       });
     } catch (e) {
-      setState(() { _error = e.toString().replaceAll('Exception: ', ''); _loading = false; });
+      final msg = e.toString();
+      // kCLErrorDomain 1 = kCLErrorDenied (izin yok), 0 = konum henuz bulunamadi
+      final friendly = msg.contains('kCLErrorDomain') && msg.contains(' 1')
+          ? 'Konum izni kapalı. Ayarlar > Diafon > Konum: "Uygulamayı Kullanırken" seçin.'
+          : msg.contains('kCLErrorDomain')
+              ? 'Konum alınamadı, biraz sonra tekrar deneyin.'
+              : msg.replaceAll('Exception: ', '');
+      setState(() { _error = friendly; _loading = false; });
     }
   }
 
