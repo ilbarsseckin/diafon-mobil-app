@@ -51,6 +51,10 @@ Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
     return;
   }
   if (data['type'] == 'incoming_call') {
+    // iOS'ta gelen cagriyi VoIP push (AppDelegate) zaten CallKit'te gosteriyor.
+    // FCM'den ikinci bir CallKit acmak iki cagri yaratiyordu; biri kapaninca
+    // DECLINE olayi gercek cagriyi reddediyor, Android "reddedildi/mesgul" gorup kapaniyordu.
+    if (Platform.isIOS) return;
     final photo = (data['callerPhoto'] ?? '').toString();
     final fullPhoto = (photo.isNotEmpty && !photo.startsWith('http'))
         ? 'https://mobildiafon.com$photo'
@@ -920,9 +924,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           );
         }
+      } else if (event is CallEventActionCallEnded) {
+        // iOS: kullanici gorusmeyi CallKit ekranindan (kilit ekrani) kapatti -> sunucuya bildir
+        final extra = event.callKitParams.extra ?? {};
+        final callId = (extra['callId'] ?? '').toString();
+        if (CallScreen.isActive(callId)) {
+          SocketService.emit('call:end', {'callId': callId});
+        }
       } else if (event is CallEventActionCallDecline) {
         final extra = event.callKitParams.extra ?? {};
         final callId = (extra['callId'] ?? event.callKitParams.id ?? '').toString();
+        // Bu cagri zaten kabul edilip gorusme ekrani aciksa RED GONDERME
+        // (ikinci/eski CallKit kaydinin kapanmasi gercek gorusmeyi dusuruyordu)
+        if (CallScreen.isActive(callId)) return;
         // Once REST ile reddet (arka planda soket bagli olmayabilir, en garantisi bu)
         if (callId.isNotEmpty) {
           ApiService.rejectCall(callId);

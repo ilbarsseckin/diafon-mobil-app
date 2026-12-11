@@ -36,6 +36,7 @@ class CallScreen extends StatefulWidget {
     _claimed.add(callId);
     return true;
   }
+  static bool isActive(String callId) => callId.isNotEmpty && _claimed.contains(callId);
   static void releaseIncoming(String? callId) {
     if (callId == null) { _claimed.clear(); return; }
     _claimed.remove(callId);
