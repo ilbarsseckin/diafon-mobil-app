@@ -924,8 +924,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           );
         }
-      } else if (event is CallEventActionCallEnded) {
+      } else if (event is CallEventActionCallEnded && Platform.isIOS) {
         // iOS: kullanici gorusmeyi CallKit ekranindan (kilit ekrani) kapatti -> sunucuya bildir
+        // (Android'de kabulden sonra CallKit bildirimini biz kapatiyoruz; orada bu olay gorusmeyi bitirirdi)
         final extra = event.callKitParams.extra ?? {};
         final callId = (extra['callId'] ?? '').toString();
         if (CallScreen.isActive(callId)) {
